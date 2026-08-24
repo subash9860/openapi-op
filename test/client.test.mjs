@@ -28,11 +28,15 @@ function stub(response = {}) {
   return seen;
 }
 
-const client = (config = {}) => createClient({ baseUrl: "http://api", ...config });
+const client = (config = {}) =>
+  createClient({ baseUrl: "http://api", ...config });
 
 test("op sends the spec path verbatim, with params encoded", async () => {
   const seen = stub();
-  await client().op("/api/v1/members/{user_id}", "get")({ params: { user_id: "a b/c" } });
+  await client().op(
+    "/api/v1/members/{user_id}",
+    "get",
+  )({ params: { user_id: "a b/c" } });
   assert.equal(seen.url, "http://api/api/v1/members/a%20b%2Fc");
   assert.equal(seen.init.method, "GET");
 });
@@ -45,7 +49,10 @@ test("api sends the path it was given, so a route off the spec is reachable", as
 
 test("an array query param is a repeated key; undefined and null are dropped", async () => {
   const seen = stub();
-  await client().op("/items", "get")({
+  await client().op(
+    "/items",
+    "get",
+  )({
     query: { tags: ["a", "b"], limit: 2, skip: undefined, flag: null },
   });
   assert.equal(seen.url, "http://api/items?tags=a&tags=b&limit=2");
@@ -53,7 +60,9 @@ test("an array query param is a repeated key; undefined and null are dropped", a
 
 test("headers merge in every HeadersInit form, call over client over default", async () => {
   const seen = stub();
-  const c = client({ headers: () => ({ authorization: "Bearer t", "x-app": "1" }) });
+  const c = client({
+    headers: () => ({ authorization: "Bearer t", "x-app": "1" }),
+  });
   await c.api("/x", { headers: new Headers({ "x-app": "2" }) });
   assert.deepEqual(seen.headers, {
     "content-type": "application/json",
@@ -73,7 +82,10 @@ test("FormData goes out without a content-type, so fetch can set the boundary", 
 
 test("a JSON body is serialized; a 204 resolves to undefined", async () => {
   const seen = stub({ status: 204, type: null });
-  assert.equal(await client().op("/items", "post")({ body: { a: 1 } }), undefined);
+  assert.equal(
+    await client().op("/items", "post")({ body: { a: 1 } }),
+    undefined,
+  );
   assert.equal(seen.init.body, '{"a":1}');
 });
 
@@ -116,4 +128,96 @@ test("an error body that is not the expected shape falls back to statusText", as
     assert.equal(err.body, null);
     return true;
   });
+});
+
+test("uses custom fetcher", async () => {
+  let called = false;
+  let receivedUrl = "";
+
+  const client = createClient({
+    baseUrl: "http://localhost:8000/api/v1/",
+    fetcher: async (url, init) => {
+      called = true;
+      receivedUrl = url;
+
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+        },
+      });
+    },
+  });
+
+  await client.api("users", {
+    method: "GET",
+  });
+
+  assert.equal(called, true);
+  assert.equal(receivedUrl, "http://localhost:8000/api/v1/users");
+});
+
+test("passes credentials option", async () => {
+  let receivedInit;
+
+  const client = createClient({
+    baseUrl: "http://localhost:8000",
+    credentials: "include",
+    fetcher: async (url, init) => {
+      receivedInit = init;
+
+      return new Response("{}", {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+        },
+      });
+    },
+  });
+
+  await client.api("/api/v1/users");
+
+  assert.equal(receivedInit.credentials, "include");
+});
+
+test("does not add credentials when not configured", async () => {
+  let receivedInit;
+
+  const client = createClient({
+    baseUrl: "http://localhost:8000",
+    fetcher: async (url, init) => {
+      receivedInit = init;
+
+      return new Response("{}", {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+        },
+      });
+    },
+  });
+
+  await client.api("/api/v1/users");
+
+  assert.equal("credentials" in receivedInit, false);
+});
+
+test("throws ApiError through custom fetcher", async () => {
+  const client = createClient({
+    baseUrl: "http://localhost:8000/api/v1/",
+    fetcher: async () =>
+      new Response(
+        JSON.stringify({
+          message: "Not Found",
+        }),
+        {
+          status: 404,
+          headers: {
+            "content-type": "application/json",
+          },
+        },
+      ),
+  });
+
+  await assert.rejects(() => client.api("missing"), ApiError);
 });

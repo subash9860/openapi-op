@@ -86,6 +86,7 @@ if (
 //
 // It and \`headers\` are functions so they can be resolved per request (a Host
 // header, a session cookie) rather than once at import time.
+// credentials: "include",   // if your API sets cookies
 
 import { createClient } from "openapi-op";
 import type { paths } from "./schema";
