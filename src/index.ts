@@ -25,11 +25,22 @@ export interface ClientConfig {
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
   /** Default reads `{ error: { code, message } }`. */
   parseError?: (status: number, body: unknown, res: Response) => ApiError;
+  /** Set to "include" to send and receive cookies cross-origin. */
+  credentials?: RequestCredentials;
+
+  /** Use your own client instead of the built-in fetch. */
+  fetcher?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 const defaultParseError = (status: number, body: unknown, res: Response) => {
-  const err = (body as { error?: { code?: string; message?: string } } | null)?.error;
-  return new ApiError(status, err?.code ?? "unknown", err?.message ?? res.statusText, body);
+  const err = (body as { error?: { code?: string; message?: string } } | null)
+    ?.error;
+  return new ApiError(
+    status,
+    err?.code ?? "unknown",
+    err?.message ?? res.statusText,
+    body,
+  );
 };
 
 export function createClient<Paths>(config: ClientConfig) {
@@ -55,13 +66,24 @@ export function createClient<Paths>(config: ClientConfig) {
     // form — yields `{}`, so the caller's headers went out missing with
     // nothing to show for it. Precedence is unchanged: content-type, then the
     // client's `headers()`, then whatever the call passed.
-    const headers = new Headers(isFormData ? undefined : { "content-type": "application/json" });
+    const headers = new Headers(
+      isFormData ? undefined : { "content-type": "application/json" },
+    );
     for (const [key, value] of Object.entries(extra)) headers.set(key, value);
     new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
 
-    const res = await fetch(`${base}${path}`, { ...init, headers });
+    const fetcher = config.fetcher ?? fetch;
 
-    if (!res.ok) throw parseError(res.status, await res.json().catch(() => null), res);
+    // const res = await fetch(`${base}${path}`, { ...init, headers });
+
+    const res = await fetcher(`${base}${path}`, {
+      ...init,
+      ...(config.credentials ? { credentials: config.credentials } : {}),
+      headers,
+    });
+
+    if (!res.ok)
+      throw parseError(res.status, await res.json().catch(() => null), res);
 
     // 204, and anything the server labelled as not JSON. A CSV or a PDF route
     // typed `void` by `Res` still ran `res.json()`, which threw a raw
@@ -73,25 +95,30 @@ export function createClient<Paths>(config: ClientConfig) {
       ? (undefined as T)
       : res.json();
   }
-
   /**
    * Give it a spec key and a verb and it reads the body, the query, the path
    * params and the response type out of `paths`. The calls themselves are
    * generated — see the `openapi-op` CLI — so a backend rename lands as a
    * compile error rather than a 422 at runtime.
    */
-  function op<P extends keyof Paths & string, M extends ApiMethod<Paths, P>>(path: P, method: M) {
+  function op<P extends keyof Paths & string, M extends ApiMethod<Paths, P>>(
+    path: P,
+    method: M,
+  ) {
     return (...[args, init]: Call<Paths, P, M>): Promise<Res<Paths, P, M>> => {
       const a = args as
-        | { params?: Record<string, string>; query?: Record<string, unknown>; body?: unknown }
+        | {
+            params?: Record<string, string>;
+            query?: Record<string, unknown>;
+            body?: unknown;
+          }
         | undefined;
 
       // The spec key is the path, prefix and all — `baseUrl` is the origin it
       // hangs off. Nothing is stripped, so what the generated call sends is
       // what the spec says, character for character.
-      const url = path.replace(
-        /\{(\w+)\}/g,
-        (_, key: string) => encodeURIComponent(a!.params![key]),
+      const url = path.replace(/\{(\w+)\}/g, (_, key: string) =>
+        encodeURIComponent(a!.params![key]),
       );
 
       // An array is a repeated key and not `a,b`: `?tags=a&tags=b` is what a
@@ -110,7 +137,10 @@ export function createClient<Paths>(config: ClientConfig) {
         method: String(method).toUpperCase(),
         ...(a?.body === undefined
           ? {}
-          : { body: a.body instanceof FormData ? a.body : JSON.stringify(a.body) }),
+          : {
+              body:
+                a.body instanceof FormData ? a.body : JSON.stringify(a.body),
+            }),
       });
     };
   }

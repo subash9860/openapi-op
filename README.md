@@ -22,12 +22,12 @@ npx openapi-op http://localhost:8000/openapi.json --out lib --prefix /api/v1
 
 Writes, every run:
 
-| file | what |
-| --- | --- |
-| `lib/schema.ts` | `openapi-typescript` output, verbatim |
-| `lib/endpoints.ts` | the callable client, grouped by the spec's tags |
-| `lib/operations.ts` | `LoginRequest` / `LoginResponse`, one pair per operation |
-| `docs/api.md` | every path, verb, request and response (`--no-docs` to skip) |
+| file                | what                                                         |
+| ------------------- | ------------------------------------------------------------ |
+| `lib/schema.ts`     | `openapi-typescript` output, verbatim                        |
+| `lib/endpoints.ts`  | the callable client, grouped by the spec's tags              |
+| `lib/operations.ts` | `LoginRequest` / `LoginResponse`, one pair per operation     |
+| `docs/api.md`       | every path, verb, request and response (`--no-docs` to skip) |
 
 Written **once**, then yours: `lib/api.ts` (where the base URL and the auth
 header come from) and `lib/api-types.ts` (the helpers bound to your spec).
@@ -47,7 +47,7 @@ import { auth, members } from "@/lib/endpoints";
 
 const { access_token } = await auth.login({ body: { email, password } });
 const { items } = await members.list({ query: { limit: 20 } });
-const rows = await members.listItems();              // paginated -> .items sibling
+const rows = await members.listItems(); // paginated -> .items sibling
 await members.changeRole({ params: { user_id }, body: { role: "admin" } });
 ```
 
@@ -88,11 +88,11 @@ export const { api, op } = createClient<paths>({
 the origin and the token are usually per-request (a Host header, a session
 cookie) rather than known at import time.
 
-| option | |
-| --- | --- |
-| `baseUrl` | the origin the spec's paths hang off. `string` or `() => string \| Promise<string>` |
-| `headers` | per-request headers; where the `Authorization` comes from |
-| `parseError` | defaults to reading `{ error: { code, message } }` |
+| option       |                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `baseUrl`    | the origin the spec's paths hang off. `string` or `() => string \| Promise<string>` |
+| `headers`    | per-request headers; where the `Authorization` comes from                           |
+| `parseError` | defaults to reading `{ error: { code, message } }`                                  |
 
 A generated call sends the spec key verbatim — `op("/api/v1/members", "get")`
 requests `${baseUrl}/api/v1/members` — so `baseUrl` carries no path of its
@@ -102,12 +102,20 @@ own, and `api()` appends whatever path you hand it, unchanged.
 
 ```ts
 export const { api, op } = createClient<paths>({
-  baseUrl: async () => process.env.API_ORIGIN ?? `https://${(await headers()).get("host")}`,
+  baseUrl: async () =>
+    process.env.API_ORIGIN ?? `https://${(await headers()).get("host")}`,
   headers: async () => {
     const token = (await cookies()).get("session")?.value;
     return token ? { authorization: `Bearer ${token}` } : {};
   },
 });
+```
+
+### Your own client
+
+```ts
+// simplest case — a fetch wrapper
+fetcher: (url, init) => fetch(url, { ...init, credentials: "include" }),
 ```
 
 Put `import "server-only"` at the top of that file and the token never has a
@@ -138,9 +146,9 @@ try {
 `lib/api-types.ts` binds the generic helpers to your spec:
 
 ```ts
-type Body = Req<"/api/v1/auth/login", "post">;   // Credentials
-type Out  = Res<"/api/v1/auth/login", "post">;   // Token
-type Q    = Query<"/api/v1/members", "get">;     // { limit?, offset? }
+type Body = Req<"/api/v1/auth/login", "post">; // Credentials
+type Out = Res<"/api/v1/auth/login", "post">; // Token
+type Q = Query<"/api/v1/members", "get">; // { limit?, offset? }
 ```
 
 A plain data shape — a component prop, a value just held or passed along,
@@ -184,7 +192,10 @@ than a 422.
 code that is generic over one and has no single name to import:
 
 ```ts
-const wrap = <F extends typeof auth.login>(f: F) => (body: ReqOf<F>) => f({ body });
+const wrap =
+  <F extends typeof auth.login>(f: F) =>
+  (body: ReqOf<F>) =>
+    f({ body });
 ```
 
 A plain data shape a component holds (`CourseOut[]`) still imports its named
@@ -198,7 +209,7 @@ Generated names come from the spec, so they are only as good as it is:
 - **Groups** are the operation's first `tag` — `tags: ["members"]` becomes
   `export const members`, and a namespaced tag is still one identifier
   (`courses:admin` → `coursesAdmin`). The tag beats the URL on purpose: `List
-  Permissions` belongs with `roles` though it lives at `/permissions`, and
+Permissions` belongs with `roles` though it lives at `/permissions`, and
   `/admin/courses` is `courses:admin` rather than sharing one `admin` bucket
   with every other admin route. Two verbs on one path may be tagged apart.
   Untagged, the first path segment after the prefix stands in — so a spec that
